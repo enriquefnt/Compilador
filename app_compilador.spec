@@ -2,7 +2,7 @@
 
 
 a = Analysis(
-    ['app_compilador.py'],
+    ['app_compilador_optimizado.py'],
     pathex=[],
     binaries=[],
     datas=[],

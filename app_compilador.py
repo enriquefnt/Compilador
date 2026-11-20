@@ -16,6 +16,7 @@ from pathlib import Path  # Para manejo seguro de rutas
 # Variables globales para modo y archivos seleccionados
 selected_mode = None
 selected_files = []
+MAX_OUTPUT_SIZE_BYTES = 3 * 1024 * 1024
 
 
 def txt_to_pdf(text_path, pdf_path):
@@ -70,10 +71,9 @@ def clean_pdf(input_path, output_path):
 
 
 def compress_pdf(input_path, output_path, compression_level="none"):
-    """
-    Comprime el PDF usando Ghostscript según el nivel de compresión.
-    """
-    if compression_level == "none":
+    """Comprime progresivamente hasta quedar bajo 3 MiB o informa que no fue posible."""
+    input_size = os.path.getsize(input_path)
+    if input_size < MAX_OUTPUT_SIZE_BYTES:
         return input_path
 
     if getattr(sys, 'frozen', False):
@@ -81,49 +81,98 @@ def compress_pdf(input_path, output_path, compression_level="none"):
     else:
         base_path = os.path.dirname(os.path.abspath(__file__))
 
-    # gs_executable = os.path.join(base_path,"DistribucionApp", "gs", "gs10.05.1", "bin", "gswin64c.exe")
-    gs_executable = os.path.join(base_path, "gs", "gs10.05.1", "bin", "gswin64c.exe")
+    gs_executable = os.path.join(base_path,"DistribucionApp", "gs", "gs10.05.1", "bin", "gswin64c.exe")
+    if not os.path.isfile(gs_executable):
+        raise RuntimeError(
+            "El PDF supera 3 MiB y no se encontró Ghostscript para comprimirlo."
+        )
 
-    print("Ruta a Ghostscript:", gs_executable)
-    print("¿Existe Ghostscript en esa ruta?", os.path.exists(gs_executable))
-
-    if compression_level == "ebook":
-        pdf_setting = "/ebook"
-    elif compression_level == "screen":
-        pdf_setting = "/screen"
-    else:
-        pdf_setting = "/screen"
-
-    args = [
-        gs_executable,
-        "-sDEVICE=pdfwrite",
-        "-dCompatibilityLevel=1.4",
-        f"-dPDFSETTINGS={pdf_setting}",
-        "-dNOPAUSE",
-        "-dQUIET",
-        "-dBATCH",
-        f"-sOutputFile={output_path}",
-        input_path
+    profiles = [
+        ("ebook", "/ebook", []),
+        ("screen", "/screen", []),
+        ("screen_60dpi", "/screen", [
+            "-dColorImageResolution=60", "-dGrayImageResolution=60",
+            "-dAutoFilterColorImages=false", "-dColorImageFilter=/DCTEncode",
+            "-dAutoFilterGrayImages=false", "-dGrayImageFilter=/DCTEncode",
+            "-dJPEGQ=45",
+        ]),
+        ("screen_40dpi", "/screen", [
+            "-dColorImageResolution=40", "-dGrayImageResolution=40",
+            "-dAutoFilterColorImages=false", "-dColorImageFilter=/DCTEncode",
+            "-dAutoFilterGrayImages=false", "-dGrayImageFilter=/DCTEncode",
+            "-dJPEGQ=25",
+        ]),
+        ("screen_25dpi", "/screen", [
+            "-dColorImageResolution=25", "-dGrayImageResolution=25",
+            "-dAutoFilterColorImages=false", "-dColorImageFilter=/DCTEncode",
+            "-dAutoFilterGrayImages=false", "-dGrayImageFilter=/DCTEncode",
+            "-dJPEGQ=15",
+        ]),
     ]
-    try:
-        subprocess.run(args, check=True)
-        if os.path.exists(output_path):
-            print(f"Archivo comprimido creado: {output_path}, tamaño: {os.path.getsize(output_path)} bytes")
-        else:
-            print(f"Archivo comprimido NO creado: {output_path}")
+    smallest_size = None
+    expected_pages = len(PdfReader(input_path, strict=False).pages)
+
+    for profile_name, pdf_setting, extra_args in profiles:
+        keep_output = False
         try:
-            if os.path.exists(output_path) and os.path.getsize(output_path) < os.path.getsize(input_path):
+            if os.path.exists(output_path):
+                os.remove(output_path)
+            args = [
+                gs_executable,
+                "-sDEVICE=pdfwrite",
+                "-dCompatibilityLevel=1.4",
+                f"-dPDFSETTINGS={pdf_setting}",
+                *extra_args,
+                "-dNOPAUSE",
+                "-dQUIET",
+                "-dBATCH",
+                "-dSAFER",
+                f"-sOutputFile={output_path}",
+                input_path,
+            ]
+            result = subprocess.run(
+                args, check=False, capture_output=True, text=True, timeout=300
+            )
+            if result.returncode != 0:
+                print(
+                    f"Ghostscript ({profile_name}) falló: "
+                    f"{result.stderr[-3000:]}"
+                )
+                continue
+
+            output_pages = len(PdfReader(output_path, strict=False).pages)
+            if output_pages != expected_pages:
+                raise ValueError(
+                    f"El perfil {profile_name} cambió la cantidad de páginas."
+                )
+            output_size = os.path.getsize(output_path)
+            smallest_size = (
+                output_size if smallest_size is None
+                else min(smallest_size, output_size)
+            )
+            print(
+                f"Perfil {profile_name}: {input_size} -> {output_size} bytes"
+            )
+            if output_size < MAX_OUTPUT_SIZE_BYTES:
+                keep_output = True
                 return output_path
-            else:
-                if os.path.exists(output_path):
-                    os.remove(output_path)
-                return input_path
         except Exception as e:
-            print(f"Error verificando tamaño archivo comprimido: {e}")
-            return input_path
-    except Exception as e:
-        print(f"Error al comprimir PDF: {e}")
-        return input_path
+            print(f"Falló el perfil {profile_name}: {e}")
+        finally:
+            if not keep_output and os.path.exists(output_path):
+                os.remove(output_path)
+
+    smallest_message = (
+        f" El resultado más pequeño fue de "
+        f"{smallest_size / (1024 * 1024):.2f} MiB."
+        if smallest_size is not None
+        else " Ghostscript no pudo generar un PDF comprimido válido."
+    )
+    raise RuntimeError(
+        "No se pudo comprimir el PDF por debajo de 3 MiB."
+        f" El archivo original ocupa {input_size / (1024 * 1024):.2f} MiB."
+        + smallest_message
+    )
 
 
 def compile_pdfs_in_directory(directory):
@@ -170,7 +219,7 @@ def compile_pdfs_in_directory(directory):
             print(f"Error procesando {filepath}: {e}. Saltando este archivo.")
 
     dir_name = os.path.basename(os.path.normpath(directory))
-    output_pdf = os.path.join(directory, f"{dir_name}_UNIDO.pdf")
+    output_pdf = os.path.join(directory, f"1_{dir_name}_UNIDO.pdf")
     print(f"Archivo PDF final: {output_pdf}")
 
     if len(merger.pages) > 0:
@@ -184,16 +233,22 @@ def compile_pdfs_in_directory(directory):
     size_bytes = os.path.getsize(output_pdf)
     print(f"Tamaño archivo final: {size_bytes} bytes")
 
-    if size_bytes < 3 * 1024 * 1024:
+    if size_bytes < MAX_OUTPUT_SIZE_BYTES:
         compression_level = "none"
-    elif size_bytes < 8 * 1024 * 1024:
-        compression_level = "ebook"
     else:
-        compression_level = "screen"
+        compression_level = "ebook"
 
     compressed_pdf = os.path.join(directory, f"{dir_name}_unido_comprimido.pdf")
     print(f"Archivo PDF comprimido: {compressed_pdf}")
-    final_pdf = compress_pdf(output_pdf, compressed_pdf, compression_level=compression_level)
+    try:
+        final_pdf = compress_pdf(
+            output_pdf, compressed_pdf, compression_level=compression_level
+        )
+    except Exception:
+        if os.path.exists(output_pdf):
+            os.remove(output_pdf)
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
 
     # Si se creó un archivo comprimido, reemplazamos el original y devolvemos la ruta correcta
     if final_pdf != output_pdf:
@@ -275,16 +330,20 @@ def compile_pdfs_from_files(files):
     size_bytes = os.path.getsize(output_pdf)
     print(f"Tamaño archivo final: {size_bytes} bytes")
 
-    if size_bytes < 3 * 1024 * 1024:
+    if size_bytes < MAX_OUTPUT_SIZE_BYTES:
         compression_level = "none"
-    elif size_bytes < 8 * 1024 * 1024:
-        compression_level = "ebook"
     else:
-        compression_level = "screen"
+        compression_level = "ebook"
 
     compressed_pdf = os.path.join(temp_dir, "temp_compressed.pdf")
     print(f"Archivo PDF comprimido temporal: {compressed_pdf}")
-    final_pdf = compress_pdf(output_pdf, compressed_pdf, compression_level=compression_level)
+    try:
+        final_pdf = compress_pdf(
+            output_pdf, compressed_pdf, compression_level=compression_level
+        )
+    except Exception:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
 
     print(f"compress_pdf devolvió: {final_pdf}")
     print(f"¿Existe archivo final? {os.path.exists(final_pdf)}")
@@ -342,7 +401,7 @@ def run_compilation():
             output_pdf = compile_pdfs_in_directory(input_value)
             downloads_path = os.path.join(os.path.expanduser("~"), "Downloads")
             dir_name = os.path.basename(os.path.normpath(input_value))
-            output_pdf_dest = os.path.join(downloads_path, f"{dir_name}_UNIDO.pdf")
+            output_pdf_dest = os.path.join(downloads_path, f"1_{dir_name}_UNIDO.pdf")
             if os.path.exists(output_pdf_dest):
                 os.remove(output_pdf_dest)
             print(f"Moviendo archivo final de {output_pdf} a {output_pdf_dest}")
