@@ -8,6 +8,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from PIL import Image
 from docx import Document
+from docx.table import Table
+from docx.text.paragraph import Paragraph
 from fpdf import FPDF
 from PyPDF2 import PdfMerger, PdfReader, PdfWriter
 from PyPDF2.errors import PdfReadError
@@ -34,12 +36,32 @@ def txt_to_pdf(text_path, pdf_path):
 def docx_to_pdf(docx_path, pdf_path):
     """Convierte un archivo DOCX a PDF."""
     doc = Document(docx_path)
+    content = []
+    for block in doc.iter_inner_content():
+        if isinstance(block, Paragraph):
+            text = block.text.strip()
+            if text:
+                content.append(text)
+        elif isinstance(block, Table):
+            for row in block.rows:
+                cells = [cell.text.strip().replace("\n", " / ") for cell in row.cells]
+                if any(cells):
+                    content.append(" | ".join(cells))
+
+    if not content:
+        raise ValueError(
+            f"El documento Word '{docx_path}' no contiene texto legible. "
+            "Los documentos que solo contienen imágenes u objetos no se pueden "
+            "convertir con el método actual."
+        )
+
     pdf = FPDF()
     pdf.add_page()
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.set_font("Arial", size=12)
-    for para in doc.paragraphs:
-        pdf.multi_cell(0, 10, para.text)
+    for text in content:
+        safe_text = text.encode("latin-1", "replace").decode("latin-1")
+        pdf.multi_cell(0, 10, safe_text)
     pdf.output(pdf_path)
 
 

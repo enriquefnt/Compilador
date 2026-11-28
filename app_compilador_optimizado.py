@@ -10,6 +10,8 @@ from pathlib import Path
 
 from PIL import Image
 from docx import Document
+from docx.table import Table
+from docx.text.paragraph import Paragraph
 from fpdf import FPDF
 from PyPDF2 import PdfMerger, PdfReader, PdfWriter
 from PyPDF2.errors import PdfReadError
@@ -96,13 +98,40 @@ def txt_to_pdf(text_path, pdf_path):
 
 
 def docx_to_pdf(docx_path, pdf_path):
-    doc = Document(docx_path)
+    try:
+        doc = Document(docx_path)
+    except PermissionError as exc:
+        raise PermissionError(
+            f"No se pudo leer el documento Word '{docx_path}'. "
+            "Comprueba que esté descargado de OneDrive, que no esté bloqueado "
+            "por otra aplicación y que tengas permiso para abrirlo."
+        ) from exc
+
+    content = []
+    for block in doc.iter_inner_content():
+        if isinstance(block, Paragraph):
+            text = block.text.strip()
+            if text:
+                content.append(text)
+        elif isinstance(block, Table):
+            for row in block.rows:
+                cells = [cell.text.strip().replace("\n", " / ") for cell in row.cells]
+                if any(cells):
+                    content.append(" | ".join(cells))
+
+    if not content:
+        raise ValueError(
+            f"El documento Word '{docx_path}' no contiene texto legible. "
+            "Los documentos que solo contienen imágenes u objetos no se pueden "
+            "convertir con el método actual."
+        )
+
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
     pdf.set_font("Arial", size=12)
-    for para in doc.paragraphs:
-        safe_text = para.text.encode("latin-1", "replace").decode("latin-1")
+    for text in content:
+        safe_text = text.encode("latin-1", "replace").decode("latin-1")
         pdf.multi_cell(0, 10, safe_text)
     pdf.output(str(pdf_path))
 
@@ -317,6 +346,7 @@ def append_inputs_to_merger(input_items, temp_dir, merger):
     """Procesa las entradas en orden y devuelve el total de páginas incorporadas."""
     pages_added = 0
     successful_files = 0
+    failed_files = []
 
     for index, input_path in enumerate(input_items, start=1):
         path = Path(input_path)
@@ -350,17 +380,28 @@ def append_inputs_to_merger(input_items, temp_dir, merger):
             pages_added += page_count
             successful_files += 1
             logging.info("Añadido %s (%s páginas)", path, page_count)
-        except Exception:
-            logging.exception("Error procesando %s; se omite este archivo", path)
+        except Exception as exc:
+            logging.exception("Error procesando %s", path)
+            if ext == ".docx":
+                raise ValueError(
+                    f"No se pudo compilar el documento Word '{path}': {exc}"
+                ) from exc
+            failed_files.append(f"{path.name}: {exc}")
             try:
                 intermediate.unlink(missing_ok=True)
             except OSError:
                 pass
 
     if pages_added == 0:
+        details = (
+            "\n\nDetalles de los archivos:\n- " + "\n- ".join(failed_files)
+            if failed_files
+            else ""
+        )
         raise ValueError(
             "No se pudo incorporar ningún archivo válido. "
             "Revisá el registro de errores para conocer los motivos."
+            + details
         )
 
     logging.info(
@@ -432,6 +473,35 @@ def get_downloads_dir():
         return localized
     downloads.mkdir(parents=True, exist_ok=True)
     return downloads
+
+
+def get_help_path():
+    if getattr(sys, "frozen", False):
+        base_path = Path(sys.executable).resolve().parent
+    else:
+        base_path = Path(__file__).resolve().parent
+
+    candidates = [base_path / "ayuda.pdf", base_path / "DistribucionApp" / "ayuda.pdf"]
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def open_help():
+    help_path = get_help_path()
+    if help_path is None:
+        messagebox.showerror(
+            "Ayuda no encontrada",
+            "No se encontró el archivo ayuda.pdf junto a la aplicación.",
+        )
+        return
+
+    try:
+        os.startfile(str(help_path))
+    except OSError:
+        logging.exception("No se pudo abrir el archivo de ayuda: %s", help_path)
+        messagebox.showerror(
+            "No se pudo abrir la ayuda",
+            f"Windows no pudo abrir el archivo:\n{help_path}",
+        )
 
 
 def compile_pdfs_in_directory(directory):
@@ -552,7 +622,7 @@ def run_compilation():
 
 root = tk.Tk()
 root.title(APP_NAME)
-root.geometry("680x170")
+root.geometry("680x190")
 root.resizable(False, False)
 
 label = tk.Label(root, text="Selecciona la carpeta o los archivos que querés compilar:")
@@ -570,7 +640,13 @@ btn_browse_folder.pack(side=tk.LEFT, padx=5)
 btn_browse_files = tk.Button(frame, text="Seleccionar archivos", command=select_files)
 btn_browse_files.pack(side=tk.LEFT, padx=5)
 
-btn_compile = tk.Button(root, text="Compilar PDF", command=run_compilation, width=22)
-btn_compile.pack(pady=12)
+action_frame = tk.Frame(root)
+action_frame.pack(pady=12)
+
+btn_compile = tk.Button(action_frame, text="Compilar PDF", command=run_compilation, width=22)
+btn_compile.pack(side=tk.LEFT, padx=5)
+
+btn_help = tk.Button(action_frame, text="Ayuda", command=open_help, width=12)
+btn_help.pack(side=tk.LEFT, padx=5)
 
 root.mainloop()

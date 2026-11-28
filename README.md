@@ -1,6 +1,9 @@
 # Compilador
 app para compilar archivos para el CAD
 
+Los archivos DOCX se convierten a partir del texto de sus párrafos y tablas.
+Las imágenes y otros objetos incrustados no se convierten.
+
 ## Reconstruir el ejecutable
 
 El archivo `app_compilador.spec` utiliza `app_compilador_optimizado.py`.
@@ -25,11 +28,13 @@ Esta variante genera `DistribucionApp\app_compilador_sin_consola.exe`.
 
 ## Crear el instalador para usuarios
 
-El script `CompiladorPDF.nsi` crea un instalador por usuario en
+El script `CompiladorPDF.nsi` crea el instalador en
 `DistribucionApp\CompiladorPDF_Instalador.exe`. Incluye la aplicación,
-`ayuda.pdf` y Ghostscript. No requiere privilegios de administrador ni escribe
-claves en el registro. Al terminar, el asistente ofrece la casilla `Ver ayuda`
-para abrir `ayuda.pdf`.
+`ayuda.pdf`, el icono `compilador_pdf.ico` y Ghostscript. Solicita privilegios
+de administrador para instalar en `C:\Program Files\CompiladorPDF`.
+El asistente ofrece la opción `Agregar icono al escritorio`, seleccionada por
+defecto, y al terminar ofrece `Ver ayuda`, también seleccionada por defecto.
+La aplicación tiene además un botón `Ayuda` para abrir `ayuda.pdf`.
 
 Con NSIS 3 instalado, ejecutar desde la carpeta del proyecto:
 
@@ -37,6 +42,7 @@ Con NSIS 3 instalado, ejecutar desde la carpeta del proyecto:
 makensis.exe CompiladorPDF.nsi
 ```
 
-La aplicación se instala en `%LOCALAPPDATA%\Programs\CompiladorPDF`. El
-instalador no agrega una opción de desinstalación; para quitarla, eliminar esa
-carpeta y el acceso directo desde el menú Inicio.
+El instalador crea solo el acceso directo al programa en el escritorio, si se
+mantiene seleccionada esa opción; no crea un acceso directo a la carpeta.
+También agrega accesos para iniciar y desinstalar la aplicación en el menú
+Inicio y la registra en la lista de aplicaciones de Windows.
