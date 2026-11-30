@@ -1,1 +1,7 @@
-*.exe
+# Ignorar carpetas temporales de compilación
+build/
+__pycache__/
+*.pyc
+
+# Ignorar los ejecutables generados, pero mantener DistribucionApp y sus recursos
+DistribucionApp/*.exe
