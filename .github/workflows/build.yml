@@ -31,6 +31,11 @@ jobs:
         run: |
           pyinstaller --clean --distpath DistribucionApp --workpath build app_compilador.spec
 
+      - name: Instalar NSIS
+        run: |
+          choco install nsis -y
+          echo "C:\Program Files (x86)\NSIS" >> $env:GITHUB_PATH
+
       - name: Crear instalador con NSIS
         run: |
           makensis CompiladorPDF.nsi
