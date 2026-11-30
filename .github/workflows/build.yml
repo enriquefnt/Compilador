@@ -1,0 +1,45 @@
+name: Compilar Instalador Windows
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+          pip install -r requirements.txt
+
+      - name: Compilar ejecutable con PyInstaller
+        run: |
+          pyinstaller --clean --distpath DistribucionApp --workpath build app_compilador.spec
+
+      - name: Crear instalador con NSIS
+        run: |
+          makensis CompiladorPDF.nsi
+
+      - name: Publicar instalador en GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-build
+          name: "Última versión (Automática)"
+          body: "Instalador generado automáticamente tras el último cambio en el código."
+          files: DistribucionApp\CompiladorPDF_Instalador.exe
+          prerelease: false
