@@ -1,0 +1,10 @@
+Pillow
+python-docx
+fpdf2
+PyPDF2
+
+# Utilidad auxiliar para quitar el fondo del icono.
+rembg
+
+# Necesario para generar los ejecutables indicados en README.md.
+PyInstaller

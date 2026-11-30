@@ -7,9 +7,11 @@ Las imágenes y otros objetos incrustados no se convierten.
 ## Reconstruir el ejecutable
 
 El archivo `app_compilador.spec` utiliza `app_compilador_optimizado.py`.
-Desde la carpeta del proyecto, ejecutar:
+Instalar primero las dependencias de Python y, desde la carpeta del proyecto,
+ejecutar:
 
 ```powershell
+py -m pip install -r requirements.txt
 pyinstaller --clean --distpath DistribucionApp --workpath build app_compilador.spec
 ```
 
