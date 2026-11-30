@@ -29,7 +29,7 @@ jobs:
 
       - name: Compilar ejecutable con PyInstaller
         run: |
-          pyinstaller --clean --distpath DistribucionApp --workpath build app_compilador.spec
+          pyinstaller --clean --distpath DistribucionApp --workpath build app_compilador_sin_consola.spec
 
       - name: Instalar NSIS
         run: |
